@@ -41,6 +41,8 @@ from .models import (
     PROCEDURE_STEP_LABEL,
     SCHEDULED_PROCEDURE_STEP_START_DATETIME,
     INPUT_READINESS_STATE,
+    SCHEDULED_PROCESSING_PARAMETERS_SEQUENCE,
+    PERFORMED_PROCEDURE_SEQUENCE,
     new_workitem_uid,
     get_string,
     get_first_item,
@@ -116,6 +118,12 @@ class UPSClient:
         raw = self._web.get(f"/workitems/{workitem_uid}")
         if raw is None:
             raise LookupError(f"workitem {workitem_uid} not found")
+        # A conformant origin may return the single dataset as a one-element
+        # array (PS3.18 F.2.2): unwrap it, exactly like search() does.
+        if isinstance(raw, list):
+            if not raw:
+                raise LookupError(f"workitem {workitem_uid} not found")
+            raw = raw[0]
         return self._to_workitem(raw)
 
     def create(
@@ -133,6 +141,14 @@ class UPSClient:
         body = dict(workitem)
         if parameters:
             body.update(encode_parameters(parameters))
+        else:
+            # (0074,1210) is Type 2 at N-CREATE (PS3.4 Table CC.2.5-3): present
+            # and may be empty, so a workitem without parameters still carries
+            # it empty.
+            body[SCHEDULED_PROCESSING_PARAMETERS_SEQUENCE] = {"vr": "SQ", "Value": []}
+        # (0074,1216) is likewise Type 2 "shall be created empty" (PS3.4
+        # CC.2.5-3); keep it empty when the caller has not supplied it.
+        body.setdefault(PERFORMED_PROCEDURE_SEQUENCE, {"vr": "SQ", "Value": []})
         response = self._web.request(
             "POST", "/workitems", params={"workitem": uid}, json=body, raw=True
         )
@@ -170,8 +186,9 @@ class UPSClient:
     def change_state(self, workitem_uid: str, state: str, reason: Optional[str] = None) -> Workitem:
         """PUT /workitems/{uid}/state (11.7). The Transaction UID travels in the
         data set (CC.2.1-1); a claim (SCHEDULED -> IN PROGRESS) installs a new
-        one because a queued workitem carries no lock yet. CANCELED carries
-        Reason For Cancellation (0074,1238) LT."""
+        one because a queued workitem carries no lock yet. CANCELED first posts
+        Reason For Cancellation (0074,1238) LT as an Update (11.6, N-SET), then
+        PUTs the state: the reason is not part of the state change body."""
         current = self.get(workitem_uid)
         tx_uid = get_string(current.raw, TRANSACTION_UID) or self._transaction_uids.get(workitem_uid)
         if state == STATE_IN_PROGRESS and not tx_uid:
@@ -180,11 +197,24 @@ class UPSClient:
             # Retain BEFORE the write: if the write or the readback raises,
             # the UID the client owns must survive for the next attempt.
             self._transaction_uids[workitem_uid] = tx_uid
+        if state == STATE_CANCELED:
+            # Reason For Cancellation travels in an N-SET (11.6) before the
+            # state transition; a SCHEDULED workitem carries no lock yet, so
+            # the Transaction UID rides along only when one exists.
+            reason_body: dict[str, dict] = {
+                REASON_FOR_CANCELLATION: {"vr": "LT", "Value": [reason or "canceled by requester"]}
+            }
+            if tx_uid:
+                reason_body[TRANSACTION_UID] = {"vr": "UI", "Value": [tx_uid]}
+            self._web.request(
+                "POST",
+                f"/workitems/{workitem_uid}",
+                params={"TransactionUid": tx_uid} if tx_uid else None,
+                json=reason_body,
+            )
         body: dict[str, dict] = {PROCEDURE_STEP_STATE: {"vr": "CS", "Value": [state]}}
         if tx_uid:
             body[TRANSACTION_UID] = {"vr": "UI", "Value": [tx_uid]}
-        if state == STATE_CANCELED:
-            body[REASON_FOR_CANCELLATION] = {"vr": "LT", "Value": [reason or "canceled by requester"]}
         self._web.put(f"/workitems/{workitem_uid}/state", body=body)
         return self.get(workitem_uid)
 
@@ -266,7 +296,7 @@ class UPSClient:
         omits it.
         """
         workitem = self.get(workitem_uid)
-        performed = get_first_item(workitem.raw, "00741216") or {}
+        performed = get_first_item(workitem.raw, PERFORMED_PROCEDURE_SEQUENCE) or {}
         output_seq = performed.get(OUTPUT_INFORMATION_SEQUENCE, {})
         items = output_seq.get("Value", []) if isinstance(output_seq, dict) else []
         study = get_string(workitem.raw, STUDY_INSTANCE_UID)

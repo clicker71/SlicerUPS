@@ -27,8 +27,14 @@ from .models import (
     VALUE_TYPE,
     CONCEPT_NAME_CODE_SEQUENCE,
     NUMERIC_VALUE,
+    MEASUREMENT_UNITS_CODE_SEQUENCE,
     TEXT_VALUE,
     CONCEPT_CODE_SEQUENCE,
+    DATETIME_VALUE,
+    DATE_VALUE,
+    TIME_VALUE,
+    UID_VALUE,
+    PNAME_VALUE,
     get_string,
 )
 
@@ -45,9 +51,24 @@ def encode_parameter(param: WorkitemParameter) -> dict:
         item[TEXT_VALUE] = {"vr": "UT", "Value": [str(param.value)]}
     elif param.value_type == "NUMERIC":
         item[NUMERIC_VALUE] = {"vr": "DS", "Value": [str(param.value)]}
+        # Measurement Units Code Sequence is Type 1 for a NUMERIC item
+        # (PS3.3 Table 10-2): dimensionless parameters carry UCUM "1".
+        item[MEASUREMENT_UNITS_CODE_SEQUENCE] = {
+            "vr": "SQ",
+            "Value": [Code("1", "UCUM", "unity").to_json()],
+        }
+    elif param.value_type == "DATETIME":
+        item[DATETIME_VALUE] = {"vr": "DT", "Value": [str(param.value)]}
+    elif param.value_type == "DATE":
+        item[DATE_VALUE] = {"vr": "DA", "Value": [str(param.value)]}
+    elif param.value_type == "TIME":
+        item[TIME_VALUE] = {"vr": "TM", "Value": [str(param.value)]}
+    elif param.value_type == "UIDREF":
+        item[UID_VALUE] = {"vr": "UI", "Value": [str(param.value)]}
+    elif param.value_type == "PNAME":
+        # PN is object-valued in DICOM JSON (F.2.1): {Alphabetic: ...}.
+        item[PNAME_VALUE] = {"vr": "PN", "Value": [{"Alphabetic": str(param.value)}]}
     else:
-        # DATETIME | DATE | TIME | UIDREF | PNAME: single string value, the
-        # VR follows the type. Keep the same container as TEXT for now.
         item[TEXT_VALUE] = {"vr": "UT", "Value": [str(param.value)]}
     return item
 
@@ -91,6 +112,16 @@ def decode_parameter(item: dict) -> WorkitemParameter | None:
     elif value_type == "NUMERIC":
         raw = get_string(item, NUMERIC_VALUE)
         value = float(raw) if raw is not None else None
+    elif value_type == "DATETIME":
+        value = get_string(item, DATETIME_VALUE)
+    elif value_type == "DATE":
+        value = get_string(item, DATE_VALUE)
+    elif value_type == "TIME":
+        value = get_string(item, TIME_VALUE)
+    elif value_type == "UIDREF":
+        value = get_string(item, UID_VALUE)
+    elif value_type == "PNAME":
+        value = get_string(item, PNAME_VALUE)
     else:
         value = get_string(item, TEXT_VALUE)
     return WorkitemParameter(concept_name=concept_name, value_type=value_type, value=value)

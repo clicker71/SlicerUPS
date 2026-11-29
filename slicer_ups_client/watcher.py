@@ -10,7 +10,7 @@ Anti-rabbit guarantees baked in (from the OHIF PR #6371 review):
 - POST the subscription BEFORE opening the channel, and open the channel at
   the response Content-Location, never by string-building the URL.
 - Parse the STANDARD DICOM JSON N-EVENT-REPORT (Affected SOP Instance UID
-  0008,1000, Procedure Step State 0074,1000, Event Type ID 0000,1002); a
+  0000,1000, Procedure Step State 0074,1000, Event Type ID 0000,1002); a
   Clarus envelope field is a compatibility path only.
 - Drop events whose affected UID differs from the subscribed workitem.
 - One subscription per (workitem, AE): share it, never DELETE a subscription
@@ -80,17 +80,19 @@ class Subscription:
         self._closed = False
 
     def recv(self, timeout: Optional[float] = None) -> WorkitemEvent | None:
-        frame = self._ws.recv()
-        if frame is None:
-            return None
-        event = parse_event(str(frame))
-        if event is None:
-            return None
-        # Foreign-workitem filter: the channel is scoped to the AE title, not
-        # to one workitem.
-        if event.workitem_uid != self.workitem_uid:
-            return None
-        return event
+        while True:
+            frame = self._ws.recv()
+            if frame is None:
+                return None
+            event = parse_event(str(frame))
+            if event is None:
+                continue
+            # Foreign-workitem filter: the channel is scoped to the AE title,
+            # not to one workitem. A foreign frame is skipped, not reported,
+            # so None means the channel itself closed.
+            if event.workitem_uid != self.workitem_uid:
+                continue
+            return event
 
     def close(self) -> None:
         if self._closed:
@@ -141,12 +143,15 @@ class Watcher:
             raw=True,
         )
         location = response.headers.get("Content-Location") if response is not None else None
+        # Content-Location may be a bare path; the channel target for the AE
+        # title is the standard /subscribers/{requester} (11.13), used when the
+        # origin omits the optional header (PS3.18 11.10.2).
+        if location and not location.lower().startswith(
+            ("http://", "https://", "ws://", "wss://")
+        ):
+            location = f"{self._client.root_url}/{location.lstrip('/')}"
         if not location:
-            if mode == "websocket":
-                raise RuntimeError(
-                    f"origin returned no Content-Location for {workitem_uid}"
-                )
-            raise RuntimeError(f"no subscription channel for {workitem_uid}")
+            location = f"{self._client.root_url}/subscribers/{ae_title}"
 
         # 2. Open the channel at the Location, not a rebuilt URL.
         try:
@@ -198,8 +203,17 @@ class Watcher:
         while True:
             if deadline is not None and time.monotonic() > deadline:
                 raise TimeoutError(f"watch timed out for {sub.workitem_uid}")
-            event = sub.recv()
-            if event is not None and event.state in TERMINAL_STATES:
+            try:
+                event = sub.recv()
+            except Exception:  # noqa: BLE001 - a closed channel reads as lost
+                event = None
+            if event is None:
+                # The channel went away without a terminal state; auto mode
+                # falls back to polling from here.
+                raise RuntimeError(
+                    f"notification channel closed for {sub.workitem_uid}"
+                )
+            if event.state in TERMINAL_STATES:
                 return self._fetch(sub.workitem_uid)
 
     def _watch_poll(

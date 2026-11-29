@@ -33,5 +33,31 @@ def test_concept_name_is_a_sequence_not_a_string():
     # flattened string would be caught here by a KeyError on Value.
     encoded = encode_parameters([_param("TEXT", "x")])
     item = encoded[SCHEDULED_PROCESSING_PARAMETERS_SEQUENCE]["Value"][0]
-    concept = item["0040a043"]["Value"][0]
+    concept = item["0040A043"]["Value"][0]
     assert concept["00080100"]["Value"] == ["99CLARUS:KEY"]
+
+
+def test_numeric_carries_the_measurement_units():
+    encoded = encode_parameters([_param("NUMERIC", 0.7)])
+    item = encoded[SCHEDULED_PROCESSING_PARAMETERS_SEQUENCE]["Value"][0]
+    units = item["004008EA"]["Value"][0]
+    assert units["00080100"]["Value"] == ["1"]
+    assert units["00080102"]["Value"] == ["UCUM"]
+
+
+def test_pname_is_an_object_valued_pn():
+    encoded = encode_parameters([_param("PNAME", "Doe^Jane")])
+    item = encoded[SCHEDULED_PROCESSING_PARAMETERS_SEQUENCE]["Value"][0]
+    pn = item["0040A123"]
+    assert pn["vr"] == "PN"
+    assert pn["Value"][0] == {"Alphabetic": "Doe^Jane"}
+    decoded = decode_parameters(
+        {SCHEDULED_PROCESSING_PARAMETERS_SEQUENCE: {"vr": "SQ", "Value": [item]}}
+    )
+    assert decoded[0].value == "Doe^Jane"
+
+
+def test_datetime_uses_the_dt_vr():
+    encoded = encode_parameters([_param("DATETIME", "20260101120000")])
+    item = encoded[SCHEDULED_PROCESSING_PARAMETERS_SEQUENCE]["Value"][0]
+    assert item["0040A120"] == {"vr": "DT", "Value": ["20260101120000"]}

@@ -38,6 +38,8 @@ class FakeTransport:
         self.post_result = FakeResponse()
         self.websocket = None
         self.open_raises = None
+        self.root_url = "http://origin"
+        self.bodies = []
 
     def get(self, path, params=None):
         self.calls.append(("get", path))
@@ -50,6 +52,7 @@ class FakeTransport:
     def put(self, path, body=None, raw=False):
         self.calls.append(("put", path))
         self.last_json = body
+        self.bodies.append(body)
         return self.post_result
 
     def delete(self, path):
@@ -59,6 +62,7 @@ class FakeTransport:
     def request(self, method, path, *, params=None, json=None, raw=False, accept=None):
         self.calls.append((method, path, params))
         self.last_json = json
+        self.bodies.append(json)
         self.last_accept = accept
         return self.post_result
 
@@ -116,7 +120,7 @@ def test_watch_falls_back_to_polling_when_channel_open_fails():
 
 def test_parse_event_standard_dicom_json():
     payload = (
-        '{"00081000":{"vr":"UI","Value":["1.2.3"]},'
+        '{"00001000":{"vr":"UI","Value":["1.2.3"]},'
         '"00741000":{"vr":"CS","Value":["COMPLETED"]}}'
     )
     event = parse_event(payload)
@@ -195,7 +199,7 @@ def test_foreign_workitem_event_is_dropped():
     t = FakeTransport()
     t.post_result = FakeResponse(headers={"Content-Location": "ws://origin/ws/1"})
     t.websocket = FakeWebSocket(
-        ['{"00081000":{"vr":"UI","Value":["9.9.9"]},"00741000":{"vr":"CS","Value":["COMPLETED"]}}']
+        ['{"00001000":{"vr":"UI","Value":["9.9.9"]},"00741000":{"vr":"CS","Value":["COMPLETED"]}}']
     )
     sub = Subscription(t, "1.2.3", "AE", t.websocket)
     # The frame names a different workitem; recv must drop it (return None).
@@ -277,7 +281,10 @@ def test_change_state_reuses_the_generated_transaction_uid():
     cl.change_state("2.25.9", "CANCELED", reason="user")
     body = t.last_json
     assert body["00081195"]["Value"] == [claim_uid]
-    assert body["00741238"]["Value"] == ["user"]
+    assert body["00741000"]["Value"] == ["CANCELED"]
+    # The reason must not be in the state PUT: it went in the preceding N-SET.
+    assert "00741238" not in body
+    assert ("POST", "/workitems/2.25.9", {"TransactionUid": claim_uid}) in t.calls
 
 
 def test_download_outputs_reads_the_nested_output_sequence(tmp_path):
@@ -402,3 +409,36 @@ def test_update_in_progress_uses_the_cached_transaction_uid():
     method, path, params = t.calls[1]
     assert params == {"TransactionUid": "2.25.99"}
     assert t.last_json["00081195"] == {"vr": "UI", "Value": ["2.25.99"]}
+
+
+def test_get_unwraps_a_single_dataset_array():
+    t = FakeTransport()
+    t.get_result = [WORKITEM_COMPLETED]
+    item = UPSClient(t).get("1.2.3")
+    assert item.uid == "1.2.3" and item.state == "COMPLETED"
+
+
+def test_create_emits_empty_type2_sequences_without_parameters():
+    t = FakeTransport()
+    t.post_result = FakeResponse(
+        headers={"Content-Location": "http://origin/workitems/2.25.9"}
+    )
+    UPSClient(t).create({"0020000D": {"vr": "UI", "Value": ["1.2.3"]}})
+    body = t.last_json
+    assert body["00741210"] == {"vr": "SQ", "Value": []}
+    assert body["00741216"] == {"vr": "SQ", "Value": []}
+
+
+def test_cancel_sends_the_reason_via_nset_not_the_state_put():
+    t = FakeTransport()
+    t.get_result = {
+        "00080018": {"vr": "UI", "Value": ["2.25.9"]},
+        "00741000": {"vr": "CS", "Value": ["SCHEDULED"]},
+    }
+    UPSClient(t).change_state("2.25.9", "CANCELED", reason="user")
+    # N-SET (POST /workitems/{uid}) carries the reason; the state PUT does not.
+    assert ("POST", "/workitems/2.25.9", None) in t.calls
+    assert ("put", "/workitems/2.25.9/state") in t.calls
+    assert t.bodies[0]["00741238"]["Value"] == ["user"]
+    assert "00741238" not in t.bodies[1]
+    assert t.bodies[1]["00741000"]["Value"] == ["CANCELED"]
