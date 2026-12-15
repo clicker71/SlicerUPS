@@ -1,0 +1,62 @@
+# gamma_pymedphys - the performer half of the PyMedPhys loop
+
+A runnable gamma-analysis demo that closes the loop for the public PyMedPhys
+discussion #2250: a requester (SlicerUPS) creates a UPS-RS workitem, the
+origin (any UPS-RS/DICOMweb server) queues it, this performer claims it,
+runs PyMedPhys's own gamma (`pymedphys._gamma.api.core.gamma_dicom`), and
+reports back an Enhanced SR (TID 1500) plus a BINARY SEG - standard DICOM
+objects written with pydicom only. PyMedPhys is the library, SlicerUPS is
+the requester, this folder is the performer.
+
+Three files:
+
+- `prep_pair.py` - tags the two PyMedPhys RTDOSE with a Study/Series UID so
+  a PACS can hang them on a study (nothing else is touched).
+- `emit_gamma.py` - the analysis: gamma -> Enhanced SR (TID 1500) + SEG with
+  bit-packed continuous PixelData, pydicom only.
+- `gamma_performer.py` - the UPS-RS station script. It learns the two input
+  instances and the criteria FROM the workitem, not from its own config.
+
+## The two commands
+
+Requester (creates the workitem, names the two dose instances and the
+criteria):
+
+```sh
+python scripts/run_ups.py --root http://host:8024/dicomweb run \
+    --study <StudyUID> --code 99CLARUS:GAMMA \
+    --instance <RTDOSE class>:<ref SOP> --instance <RTDOSE class>:<eval SOP> \
+    --param REF_SOP_UID=UIDREF=<ref SOP> --param EVAL_SOP_UID=UIDREF=<eval SOP> \
+    --param DOSE_PCT=NUMERIC=0.5 --param DIST_MM=NUMERIC=0.5 \
+    --param LOW_CUTOFF=NUMERIC=20 --param LOCAL_GAMMA=TEXT=1 \
+    --station GAMMA
+```
+
+Performer (claims, computes, STOWs, completes):
+
+```sh
+python examples/gamma_pymedphys/gamma_performer.py \
+    --root http://host:8024/dicomweb --station GAMMA --once
+```
+
+## Demo-only dependencies
+
+`prep_pair.py`, `emit_gamma.py` and `gamma_performer.py` import pymedphys,
+numba, pydicom and numpy. None of them are installed by the package: they are
+demo-only, and the performer imports pymedphys lazily so this folder imports
+without it. Install them in a venv:
+
+```sh
+pip install pymedphys==0.41.0 pydicom numpy
+```
+
+(numba is a pymedphys dependency, pulled in automatically.)
+
+## Source files
+
+The two RTDOSE come from PyMedPhys's `data_path` (Zenodo record 3382023):
+
+| file | sha1 |
+| --- | --- |
+| `original_dose_beam_4.dcm` (reference) | `DEA5E9206A5423D9388046F902E83F620B59686F` |
+| `logfile_dose_beam_4.dcm` (evaluation) | `AD2FC7F24C4E37582F75EAFF9B1C0477D5324673` |
