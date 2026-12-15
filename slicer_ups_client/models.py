@@ -28,6 +28,11 @@ REFERENCED_SOP_SEQUENCE = "00081199"
 REFERENCED_SOP_CLASS_UID = "00081150"
 REFERENCED_SOP_INSTANCE_UID = "00081155"
 TRANSACTION_UID = "00081195"
+# STOW-RS response (PS3.18 Table 10.5-1): per-instance outcome rides in the
+# Failed SOP Sequence (0008,1198) with Failure Reason (0008,1197) per refused
+# instance, alongside the stored instances in Referenced SOP Sequence (0008,1199).
+FAILED_SOP_SEQUENCE = "00081198"
+FAILURE_REASON = "00081197"
 # Affected SOP Instance UID is the N-EVENT-REPORT command-group attribute
 # (0000,1000), not (0008,1000).
 AFFECTED_SOP_INSTANCE_UID = "00001000"

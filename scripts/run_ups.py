@@ -158,7 +158,9 @@ def _parse_params(values: list[str] | None) -> list[WorkitemParameter] | None:
         return None
     params: list[WorkitemParameter] = []
     for value in values:
-        parts = value.split("=")
+        # Split on at most two separators: the VALUE half may itself contain
+        # "=" (e.g. a TEXT or UIDREF), so only CODE and TYPE are split off.
+        parts = value.split("=", 2)
         if len(parts) != 3 or not all(parts):
             print(f"run --param expects CODE=TYPE=VALUE, got {value!r}", file=sys.stderr)
             raise SystemExit(2)
@@ -184,7 +186,18 @@ def _parse_params(values: list[str] | None) -> list[WorkitemParameter] | None:
             value = number
         elif value_type == "CODE":
             scheme, sep, code_val = raw.partition(":")
-            value = Code(code_val if sep else raw, scheme if sep else "99CLARUS", "")
+            if sep:
+                # A CODE spelled ":value" names no scheme; refuse it instead of
+                # silently shipping an empty coding scheme designator.
+                if not scheme:
+                    print(
+                        f"run --param CODE value scheme must not be empty, got {raw!r}",
+                        file=sys.stderr,
+                    )
+                    raise SystemExit(2)
+                value = Code(code_val, scheme, "")
+            else:
+                value = Code(raw, "99CLARUS", "")
         else:
             value = raw
         params.append(
@@ -204,7 +217,10 @@ def _resolve_code(args: argparse.Namespace) -> Code:
         return code
     if not args.code:
         raise SystemExit("run needs --code or --catalog")
-    value, _, scheme = args.code.partition(":")
+    scheme, sep, value = args.code.partition(":")
+    if not sep:
+        # bare --code VALUE: the private scheme defaults to 99CLARUS.
+        return Code(value=args.code, scheme="99CLARUS", meaning="")
     return Code(value=value, scheme=scheme or "99CLARUS", meaning="")
 
 

@@ -18,6 +18,7 @@ import numpy as np
 import pydicom
 from pydicom.dataset import Dataset
 from pydicom.sequence import Sequence
+from pydicom.tag import Tag
 from pydicom.uid import ExplicitVRLittleEndian, generate_uid
 
 # --- criteria defaults ------------------------------------------------
@@ -28,6 +29,7 @@ DEFAULT_LOCAL_GAMMA = True
 
 # --- codes --------------------------------------------------------------
 DCM = "DCM"
+DCMR = "DCMR"
 UCUM = "UCUM"
 LOCAL = "99CLARUS"
 
@@ -103,6 +105,30 @@ def image_item(source):
     return ds
 
 
+# One module-level Device UID per process: the SR and SEG this module emits in
+# a single run describe the work of the same device.
+OBSERVER_DEVICE_UID = generate_uid()
+
+
+def author_observer_sequence():
+    """A dataset-level DEVICE observer for the SR Document General Module.
+
+    TID 1500 row 3 makes the observation context mandatory; PS3.3 C.17.2
+    carries it in the Author Observer Sequence (0040,A078), whose items include
+    the Identified Person or Device Macro (PS3.3 Table C.17-3b). A DEVICE
+    entry needs Observer Type (0040,A084) = DEV plus the device identification
+    attributes; the tags are written explicitly because pydicom's keyword map
+    for some of them names a different (Verifying Observer) attribute.
+    """
+    observer = Dataset()
+    observer.add_new(Tag(0x0040, 0xA084), "CS", "DEV")            # Observer Type
+    observer.add_new(Tag(0x0008, 0x1010), "SH", "PyMedPhys")      # Station Name
+    observer.add_new(Tag(0x0018, 0x1002), "UI", OBSERVER_DEVICE_UID)  # Device UID
+    observer.add_new(Tag(0x0008, 0x0070), "LO", "PyMedPhys")      # Manufacturer
+    observer.add_new(Tag(0x0008, 0x1090), "LO", "pymedphys gamma")  # Model Name
+    return Sequence([observer])
+
+
 def build_sr(ref_ds, eval_ds, numbers, dose_pct, dist_mm, low_cutoff):
     now = datetime.datetime.now()
     uid = generate_uid()
@@ -137,13 +163,16 @@ def build_sr(ref_ds, eval_ds, numbers, dose_pct, dist_mm, low_cutoff):
     ds.ConceptNameCodeSequence = Sequence([code(*CODE_ROOT)])
     ds.ContinuityOfContent = "SEPARATE"
     template = Dataset()
-    template.MappingResource = DCM
+    template.MappingResource = DCMR
     template.TemplateIdentifier = "1500"
     ds.ContentTemplateSequence = Sequence([template])
 
     # -- SR Document General (PS3.3 C.17.2)
     ds.CompletionFlag = "COMPLETE"
     ds.VerificationFlag = "UNVERIFIED"
+    # TID 1500 row 3 (HAS OBS CONTEXT: TID 1001) is satisfied at the dataset
+    # level so the content tree inherits it and carries no context items.
+    ds.add_new(Tag(0x0040, 0xA078), "SQ", author_observer_sequence())
 
     # Evidence: the study, the two dose series and the two instances.
     study_item = Dataset()
@@ -287,6 +316,16 @@ def build_seg(ref_ds, mask, description):
     spacing = [float(v) for v in ref_ds.PixelSpacing]
     normal = np.cross(np.array(iop[:3]), np.array(iop[3:]))
     offsets = [float(v) for v in ref_ds.GridFrameOffsetVector]
+    # Grid Frame Offset Vector is either relative to the first plane
+    # (PS3.3 C.8.8.3.2 option a: first element 0) or absolute patient z
+    # (option b: first element equals Image Position (Patient) z and the
+    # orientation is the identity axial orientation). Only in the relative
+    # form do the offsets get added to the first plane position.
+    absolute_offsets = (
+        offsets
+        and iop == [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+        and offsets[0] == ipp[2]
+    )
 
     shared = Dataset()
     plane_measures = Dataset()
@@ -303,8 +342,14 @@ def build_seg(ref_ds, mask, description):
     ds.DimensionOrganizationSequence = Sequence([org])
     index = Dataset()
     index.DimensionOrganizationUID = dimension_uid
-    index.DimensionIndexPointer = pydicom.tag.Tag(0x0020, 0x9157)
-    index.FunctionalGroupPointer = pydicom.tag.Tag(0x0020, 0x9111)
+    # One dimension (frame order). The Dimension Index Pointer must not point
+    # at Frame Content Sequence (0020,9111) or Dimension Index Values
+    # (0020,9157) (PS3.3 C.7.6.17.1); it points at the attribute whose value
+    # carries the frame's index within the Frame Content Sequence, so the
+    # Functional Group Pointer names that sequence (PS3.3 C.7.6.17 Table
+    # C.7.6.17-2).
+    index.DimensionIndexPointer = Tag(0x0020, 0x9156)  # Frame Acquisition Number
+    index.FunctionalGroupPointer = Tag(0x0020, 0x9111)  # Frame Content Sequence
     ds.DimensionIndexSequence = Sequence([index])
 
     per_frame = []
@@ -312,14 +357,19 @@ def build_seg(ref_ds, mask, description):
         group_item = Dataset()
 
         content = Dataset()
-        content.DimensionIndexValues = [1, k + 1]
-        content.FrameAcquisitionNumber = 1
+        # Exactly one index per Dimension Index Sequence item (PS3.3
+        # C.7.6.17.1), and the referenced attribute carries the same ordinal.
+        content.DimensionIndexValues = [k + 1]
+        content.FrameAcquisitionNumber = k + 1
         group_item.FrameContentSequence = Sequence([content])
 
         position = Dataset()
-        position.ImagePositionPatient = [
-            ipp[i] + normal[i] * offsets[k] for i in range(3)
-        ]
+        if absolute_offsets:
+            position.ImagePositionPatient = [ipp[0], ipp[1], offsets[k]]
+        else:
+            position.ImagePositionPatient = [
+                ipp[i] + normal[i] * offsets[k] for i in range(3)
+            ]
         group_item.PlanePositionSequence = Sequence([position])
 
         segment_id = Dataset()

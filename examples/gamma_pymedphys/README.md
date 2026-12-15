@@ -55,6 +55,12 @@ pip install pymedphys==0.41.0 pydicom numpy
 
 (numba is a pymedphys dependency, pulled in automatically.)
 
+## Limitations
+
+If this performer claims a workitem, fails, and the CANCELED transition is
+then also refused, the workitem stays IN PROGRESS and the SCHEDULED-only
+search loop never revisits it - an operator must release it by hand.
+
 ## Source files
 
 The two RTDOSE come from PyMedPhys's `data_path` (Zenodo record 3382023):

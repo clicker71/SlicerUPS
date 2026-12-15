@@ -183,3 +183,73 @@ def test_cli_run_param_values(
     out = capsys.readouterr().out
     assert "parameter: DOSE_PCT (NUMERIC) = 0.5" in out
     assert "parameter: REF_SOP_UID (UIDREF) = 1.2.3.4.1" in out
+
+
+def test_resolve_code_scheme_value() -> None:
+    run_ups = _load_run_ups()
+    args = argparse.Namespace(catalog=None, modality="CT", body_part=None, code="99CLARUS:GAMMA")
+    assert run_ups._resolve_code(args) == Code("GAMMA", "99CLARUS")
+
+
+def test_resolve_code_bare_value_defaults_scheme() -> None:
+    run_ups = _load_run_ups()
+    args = argparse.Namespace(catalog=None, modality="CT", body_part=None, code="GAMMA")
+    assert run_ups._resolve_code(args) == Code("GAMMA", "99CLARUS")
+
+
+def test_cli_run_param_value_with_equals(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run_ups = _load_run_ups()
+    captured: dict = {}
+
+    class FakeClient:
+        def run(self, study: str, code: Code, **kwargs) -> str:
+            captured.update(kwargs)
+            return "1.2.3.4"
+
+    monkeypatch.setattr(run_ups, "_client", lambda args: FakeClient())
+    rc = run_ups.main(
+        [
+            "--root",
+            "http://localhost:8024/dicomweb",
+            "run",
+            "--study",
+            "1.2.3",
+            "--code",
+            "99CLARUS:GAMMA",
+            "--param",
+            "NOTE=TEXT=a=b",
+        ]
+    )
+    assert rc == 0
+    params = captured["params"]
+    assert params is not None and len(params) == 1
+    assert params[0].concept_name.value == "NOTE"
+    assert params[0].value_type == "TEXT"
+    assert params[0].value == "a=b"
+
+
+def test_cli_run_param_code_empty_scheme_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    run_ups = _load_run_ups()
+
+    class FakeClient:
+        def run(self, study: str, code: Code, **kwargs) -> str:
+            return "1.2.3.4"
+
+    monkeypatch.setattr(run_ups, "_client", lambda args: FakeClient())
+    with pytest.raises(SystemExit) as exc_info:
+        run_ups.main(
+            [
+                "--root",
+                "http://localhost:8024/dicomweb",
+                "run",
+                "--study",
+                "1.2.3",
+                "--code",
+                "99CLARUS:GAMMA",
+                "--param",
+                "FINDING=CODE=:GAMMA",
+            ]
+        )
+    assert exc_info.value.code == 2
