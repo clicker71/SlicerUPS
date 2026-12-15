@@ -424,21 +424,30 @@ def run_gamma(ref_ds, eval_ds, dose_pct, dist_mm, low_cutoff, local_gamma):
     pymedphys is imported here, not at module level, so this module imports
     without it installed; only running the analysis needs it.
     """
+    import logging
+
     from pymedphys import gamma
     from pymedphys.dicom import zyx_and_dose_from_dataset
 
     axes_ref, dose_ref = zyx_and_dose_from_dataset(ref_ds)
     axes_eval, dose_eval = zyx_and_dose_from_dataset(eval_ds)
-    gamma = gamma(
-        axes_ref,
-        dose_ref,
-        axes_eval,
-        dose_eval,
-        dose_pct,
-        dist_mm,
-        lower_percent_dose_cutoff=low_cutoff,
-        local_gamma=local_gamma,
-    )
+    # pymedphys 0.41 logs to the root logger and one of its INFO calls mis-formats a numpy scalar; raising the root level for the duration of the call keeps the demo log clean.
+    root_logger = logging.getLogger()
+    previous_level = root_logger.level
+    root_logger.setLevel(logging.WARNING)
+    try:
+        gamma = gamma(
+            axes_ref,
+            dose_ref,
+            axes_eval,
+            dose_eval,
+            dose_pct,
+            dist_mm,
+            lower_percent_dose_cutoff=low_cutoff,
+            local_gamma=local_gamma,
+        )
+    finally:
+        root_logger.setLevel(previous_level)
     analysed_mask = np.isfinite(gamma)
     analysed = int(analysed_mask.sum())
     passing = int((gamma[analysed_mask] <= 1.0).sum())
