@@ -7,7 +7,7 @@ shipped here - so each test drives the real code path.
 
 import pytest
 
-from slicer_ups_client import UPSClient, Code, parse_event
+from slicer_ups_client import UPSClient, Code, InputInstance, parse_event
 from slicer_ups_client.client import _dicom_part
 from slicer_ups_client.watcher import Subscription
 
@@ -188,6 +188,44 @@ def test_build_workitem_sets_the_scheduled_station_when_given():
         requested_procedure_id=None,
     )
     assert "00404025" not in absent
+
+
+def test_build_workitem_names_instance_references_in_a_nested_sequence():
+    cl = UPSClient(FakeTransport())
+    wi = cl._build_workitem(
+        study_uid="1.2.3",
+        code=Code("GAMMA", "99PYMED"),
+        modality="RTDOSE",
+        series_uid=None,
+        requested_procedure_id=None,
+        instances=[
+            InputInstance("1.2.840.10008.5.1.4.1.1.481.2", "1.2.3.4.1"),
+            InputInstance("1.2.840.10008.5.1.4.1.1.481.2", "1.2.3.4.2"),
+        ],
+    )
+    item = wi["00404021"]["Value"][0]
+    # (0040,E020) Type of Instances = DICOM is Type 1 in the macro.
+    assert item["0040E020"]["Value"] == ["DICOM"]
+    assert item["0020000D"]["Value"] == ["1.2.3"]
+    sop = item["00081199"]["Value"]
+    assert [x["00081155"]["Value"][0] for x in sop] == ["1.2.3.4.1", "1.2.3.4.2"]
+    assert all(
+        x["00081150"]["Value"] == ["1.2.840.10008.5.1.4.1.1.481.2"] for x in sop
+    )
+
+
+def test_build_workitem_without_instances_has_no_referenced_sop_sequence():
+    cl = UPSClient(FakeTransport())
+    wi = cl._build_workitem(
+        study_uid="1.2.3",
+        code=Code("CXR-AI", "99CLARUS"),
+        modality="DX",
+        series_uid=None,
+        requested_procedure_id=None,
+    )
+    item = wi["00404021"]["Value"][0]
+    assert "00081199" not in item
+    assert "0040E020" not in item
 
 
 def test_parse_event_clarus_envelope_compatibility():

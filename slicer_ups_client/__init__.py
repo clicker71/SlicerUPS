@@ -5,6 +5,7 @@ from .client import UPSClient
 from .dicomweb import DicomwebClient, DicomwebError
 from .models import (
     Code,
+    InputInstance,
     Workitem,
     WorkitemEvent,
     WorkitemParameter,
@@ -22,6 +23,7 @@ __all__ = [
     "Catalog",
     "Procedure",
     "Code",
+    "InputInstance",
     "Workitem",
     "WorkitemEvent",
     "WorkitemParameter",

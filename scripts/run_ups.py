@@ -19,7 +19,7 @@ from pathlib import Path
 # Allow running the script directly from a source checkout.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from slicer_ups_client import Catalog, Code, DicomwebClient, UPSClient  # noqa: E402
+from slicer_ups_client import Catalog, Code, DicomwebClient, InputInstance, UPSClient  # noqa: E402
 
 log = logging.getLogger("slicer_ups_client")
 
@@ -50,6 +50,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--body-part", dest="body_part", help="body part for catalog matching")
     p.add_argument("--catalog", help="path to a catalog JSON/YAML (alternative to --code)")
     p.add_argument("--station", help="Scheduled Station Name code value (e.g. CLINFER)")
+    p.add_argument(
+        "--instance",
+        dest="instances",
+        action="append",
+        metavar="SOPCLASS:SOPINSTANCE",
+        help="name one input instance (repeatable); the pairs go in (0008,1199)",
+    )
     p.add_argument("--watch-mode", dest="watch_mode", default="auto")
     p.add_argument("--poll-interval", dest="poll_interval", type=float, default=2.0)
     p.add_argument("--timeout", type=float)
@@ -82,6 +89,7 @@ def main(argv: list[str] | None = None) -> int:
             code,
             modality=args.modality,
             station=args.station,
+            instances=_parse_instances(args.instances),
             watch_mode=args.watch_mode,
             poll_interval=args.poll_interval,
             timeout=args.timeout,
@@ -102,6 +110,22 @@ def main(argv: list[str] | None = None) -> int:
         for path in paths:
             print(path)
     return 0
+
+
+def _parse_instances(values: list[str] | None) -> list[InputInstance] | None:
+    if not values:
+        return None
+    instances: list[InputInstance] = []
+    for value in values:
+        sop_class, sep, sop_instance = value.partition(":")
+        if not sep or not sop_class or not sop_instance:
+            raise SystemExit(
+                f"run --instance expects SOPCLASS:SOPINSTANCE, got {value!r}"
+            )
+        instances.append(
+            InputInstance(sop_class_uid=sop_class, sop_instance_uid=sop_instance)
+        )
+    return instances
 
 
 def _resolve_code(args: argparse.Namespace) -> Code:

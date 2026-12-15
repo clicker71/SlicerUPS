@@ -108,3 +108,34 @@ def test_cli_run_catalog_body_part(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert rc == 0
     assert captured["code"] == Code("CT-ORGAN-SEG", "99CLARUS", "Organ segmentation")
     assert captured["study"] == "1.2.3"
+
+
+def test_cli_run_names_instance_references(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run_ups = _load_run_ups()
+    captured: dict = {}
+
+    class FakeClient:
+        def run(self, study: str, code: Code, **kwargs) -> str:
+            captured.update(kwargs)
+            return "1.2.3.4"
+
+    monkeypatch.setattr(run_ups, "_client", lambda args: FakeClient())
+    rc = run_ups.main(
+        [
+            "--root",
+            "http://localhost:8024/dicomweb",
+            "run",
+            "--study",
+            "1.2.3",
+            "--code",
+            "99PYMED:GAMMA",
+            "--modality",
+            "RTDOSE",
+            "--instance",
+            "1.2.840.10008.5.1.4.1.1.481.2:1.2.3.4.1",
+            "--instance",
+            "1.2.840.10008.5.1.4.1.1.481.2:1.2.3.4.2",
+        ]
+    )
+    assert rc == 0
+    assert [i.sop_instance_uid for i in captured["instances"]] == ["1.2.3.4.1", "1.2.3.4.2"]

@@ -16,6 +16,7 @@ from typing import Any, Optional
 from .dicomweb import DicomwebClient, encode_query
 from .models import (
     Code,
+    InputInstance,
     Workitem,
     WorkitemEvent,
     WorkitemParameter,
@@ -30,7 +31,9 @@ from .models import (
     OUTPUT_INFORMATION_SEQUENCE,
     REFERENCED_SERIES_SEQUENCE,
     REFERENCED_SOP_SEQUENCE,
+    REFERENCED_SOP_CLASS_UID,
     REFERENCED_SOP_INSTANCE_UID,
+    TYPE_OF_INSTANCES,
     TRANSACTION_UID,
     REASON_FOR_CANCELLATION,
     PROCEDURE_STEP_STATE,
@@ -236,6 +239,7 @@ class UPSClient:
         modality: str = "CT",
         series_uid: Optional[str] = None,
         requested_procedure_id: Optional[str] = None,
+        instances: Optional[list[InputInstance]] = None,
         station: Optional[str] = None,
         ae_title: str = "SLICERUPS",
         watch_mode: str = "auto",
@@ -253,6 +257,7 @@ class UPSClient:
             series_uid=series_uid,
             requested_procedure_id=requested_procedure_id,
             station=station,
+            instances=instances,
         )
         uid = self.create(workitem, parameters=params)
         self.watcher.watch(
@@ -352,6 +357,7 @@ class UPSClient:
         series_uid: Optional[str],
         requested_procedure_id: Optional[str],
         station: Optional[str] = None,
+        instances: Optional[list[InputInstance]] = None,
     ) -> dict:
         body: dict[str, dict] = {
             MODALITY: {"vr": "CS", "Value": [modality]},
@@ -375,6 +381,27 @@ class UPSClient:
                 "vr": "SQ",
                 "Value": [{SERIES_INSTANCE_UID: {"vr": "UI", "Value": [series_uid]}}],
             }
+        if instances:
+            # Per-instance references sit in the nested (0008,1199) Referenced
+            # SOP Sequence (PS3.3 Table 10-3b): the flat (0008,1150)/(0008,1155)
+            # pair names one instance, the sequence names several. A reader
+            # must take both forms.
+            input_item[REFERENCED_SOP_SEQUENCE] = {
+                "vr": "SQ",
+                "Value": [
+                    {
+                        REFERENCED_SOP_CLASS_UID: {"vr": "UI", "Value": [inst.sop_class_uid]},
+                        REFERENCED_SOP_INSTANCE_UID: {
+                            "vr": "UI",
+                            "Value": [inst.sop_instance_uid],
+                        },
+                    }
+                    for inst in instances
+                ]
+            }
+            # Type of Instances (0040,E020) is Type 1 in the macro; it says what
+            # the references above point at.
+            input_item[TYPE_OF_INSTANCES] = {"vr": "CS", "Value": ["DICOM"]}
         body[INPUT_INFORMATION_SEQUENCE] = {"vr": "SQ", "Value": [input_item]}
         if station:
             body[SCHEDULED_STATION_NAME_CODE_SEQUENCE] = {

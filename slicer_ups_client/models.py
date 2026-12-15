@@ -41,6 +41,9 @@ SCHEDULED_WORKITEM_CODE_SEQUENCE = "00404018"
 SCHEDULED_STATION_NAME_CODE_SEQUENCE = "00404025"
 INPUT_INFORMATION_SEQUENCE = "00404021"
 OUTPUT_INFORMATION_SEQUENCE = "00404033"
+# (0040,E020) Type of Instances: the macro item says what its instance
+# references point at (PS3.3 Table 10-3b).
+TYPE_OF_INSTANCES = "0040E020"
 PROCEDURE_STEP_STATE = "00741000"
 SCHEDULED_PROCEDURE_STEP_PRIORITY = "00741200"
 PROCEDURE_STEP_LABEL = "00741204"
@@ -91,6 +94,20 @@ class Code:
             CODING_SCHEME_DESIGNATOR: {"vr": "SH", "Value": [self.scheme]},
             CODE_MEANING: {"vr": "LO", "Value": [self.meaning]},
         }
+
+
+@dataclass
+class InputInstance:
+    """One instance named by the Input Information Sequence (PS3.3 Table 10-3b).
+
+    The reference is the Referenced SOP Class UID (0008,1150) + Referenced SOP
+    Instance UID (0008,1155) pair; the client nests the pairs in a (0008,1199)
+    Referenced SOP Sequence, the form a reader must handle alongside the flat
+    pair.
+    """
+
+    sop_class_uid: str
+    sop_instance_uid: str
 
 
 @dataclass
