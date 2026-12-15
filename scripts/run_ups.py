@@ -95,13 +95,16 @@ def main(argv: list[str] | None = None) -> int:
             _print_workitem(item)
     elif args.verb == "run":
         code = _resolve_code(args)
+        instances = _parse_instances(args.instances)
+        params = _parse_params(args.params)
+        _print_run_summary(args.study, code, args.station, instances, params)
         uid = client.run(
             args.study,
             code,
             modality=args.modality,
             station=args.station,
-            instances=_parse_instances(args.instances),
-            params=_parse_params(args.params),
+            instances=instances,
+            params=params,
             watch_mode=args.watch_mode,
             poll_interval=args.poll_interval,
             timeout=args.timeout,
@@ -203,6 +206,40 @@ def _resolve_code(args: argparse.Namespace) -> Code:
         raise SystemExit("run needs --code or --catalog")
     value, _, scheme = args.code.partition(":")
     return Code(value=value, scheme=scheme or "99CLARUS", meaning="")
+
+
+def _fmt_param_value(param: WorkitemParameter) -> str:
+    """The request-log spelling of one parameter value (CODE as scheme:value)."""
+    if param.value is None:
+        return "(none)"
+    if param.value_type == "CODE":
+        code = param.value
+        if not code.value:
+            return "(none)"
+        return f"{code.scheme}:{code.value}" if code.scheme else code.value
+    text = str(param.value)
+    return text if text else "(none)"
+
+
+def _print_run_summary(
+    study: str,
+    code: Code,
+    station: str | None,
+    instances: list[InputInstance] | None,
+    params: list[WorkitemParameter] | None,
+) -> None:
+    """Echo the request before posting, so the demo log shows what was sent."""
+    print(
+        f"workitem: study={study} code={code.scheme}:{code.value} "
+        f"station={station or '(none)'}"
+    )
+    for inst in instances or []:
+        print(f"input instance: {inst.sop_class_uid} {inst.sop_instance_uid}")
+    for param in params or []:
+        print(
+            f"parameter: {param.concept_name.value} ({param.value_type}) = "
+            f"{_fmt_param_value(param)}"
+        )
 
 
 if __name__ == "__main__":

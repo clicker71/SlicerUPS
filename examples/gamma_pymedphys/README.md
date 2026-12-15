@@ -32,6 +32,9 @@ python scripts/run_ups.py --root http://host:8024/dicomweb run \
     --station GAMMA
 ```
 
+The requester echoes the request (instances and parameters) to stdout before
+posting, so the demo log shows exactly what was sent.
+
 Performer (claims, computes, STOWs, completes):
 
 ```sh

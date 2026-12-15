@@ -102,6 +102,19 @@ def _input_instances(raw: dict) -> list[tuple[str, str]]:
     return pairs
 
 
+def _fmt_param_value(param) -> str:
+    """The log spelling of one parameter value (CODE as scheme:value)."""
+    if param.value is None:
+        return "(none)"
+    if param.value_type == "CODE":
+        code = param.value
+        if not code.value:
+            return "(none)"
+        return f"{code.scheme}:{code.value}" if code.scheme else code.value
+    text = str(param.value)
+    return text if text else "(none)"
+
+
 def _dicom_part(content_type: str | None, body: bytes) -> bytes:
     """The DICOM bytes of a WADO-RS instance response (multipart or bare)."""
     if not content_type or not content_type.lower().startswith("multipart"):
@@ -244,6 +257,19 @@ def _run_one(client: UPSClient, web: DicomwebClient, uid: str, out_dir: Path) ->
     eval_cls, eval_inst = pairs[1]
 
     params = {p.concept_name.value: p for p in item.parameters}
+
+    print(f"workitem: uid={uid} station={_station_of(item) or '(none)'}")
+    for cls, inst in pairs:
+        print(f"input instance: {cls} {inst}")
+    if item.parameters:
+        for param in item.parameters:
+            print(
+                f"parameter: {param.concept_name.value} ({param.value_type}) = "
+                f"{_fmt_param_value(param)}"
+            )
+    else:
+        print("parameter: (none)")
+
     dose_pct = float(params["DOSE_PCT"].value) if "DOSE_PCT" in params else 0.5
     dist_mm = float(params["DIST_MM"].value) if "DIST_MM" in params else 0.5
     low_cutoff = float(params["LOW_CUTOFF"].value) if "LOW_CUTOFF" in params else 20.0

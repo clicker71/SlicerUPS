@@ -141,7 +141,9 @@ def test_cli_run_names_instance_references(tmp_path: Path, monkeypatch: pytest.M
     assert [i.sop_instance_uid for i in captured["instances"]] == ["1.2.3.4.1", "1.2.3.4.2"]
 
 
-def test_cli_run_param_values(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cli_run_param_values(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     run_ups = _load_run_ups()
     captured: dict = {}
 
@@ -177,3 +179,7 @@ def test_cli_run_param_values(monkeypatch: pytest.MonkeyPatch) -> None:
     assert params[0].value == "1.2.3.4.1"
     assert params[1].value == 0.5
     assert params[2].value == Code("GAMMA", "DCM", "")
+
+    out = capsys.readouterr().out
+    assert "parameter: DOSE_PCT (NUMERIC) = 0.5" in out
+    assert "parameter: REF_SOP_UID (UIDREF) = 1.2.3.4.1" in out

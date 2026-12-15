@@ -70,6 +70,9 @@ and prints the workitem UID. Flags:
 - `--poll-interval` - seconds between polls.
 - `--timeout` - seconds before giving up.
 
+`run` echoes the request (the named input instances and workitem parameters)
+to stdout before posting, so the demo log shows exactly what was sent.
+
 Workitem parameters travel through the Scheduled Processing Parameters
 Sequence (0074,1210); each `--param` is one Content Item:
 
