@@ -8,14 +8,32 @@ reports back an Enhanced SR (TID 1500) plus a BINARY SEG - standard DICOM
 objects written with pydicom only. PyMedPhys is the library, SlicerUPS is
 the requester, this folder is the performer.
 
-Three files:
+Four files:
 
 - `prep_pair.py` - tags the two PyMedPhys RTDOSE with a Study/Series UID so
   a PACS can hang them on a study (nothing else is touched).
+- `make_base.py` - synthesizes a 152-slice base CT series on the reference
+  dose grid's Frame of Reference and geometry (pydicom + numpy only).
 - `emit_gamma.py` - the analysis: gamma -> Enhanced SR (TID 1500) + SEG with
   bit-packed continuous PixelData, pydicom only.
 - `gamma_performer.py` - the UPS-RS station script. It learns the two input
   instances and the criteria FROM the workitem, not from its own config.
+
+## Preparation
+
+After `prep_pair.py` tags the pair, run `make_base.py` and STOW the 152 CT
+slices together with the two RTDOSE, BEFORE creating the workitem or opening
+the study in Weasis:
+
+```sh
+python examples/gamma_pymedphys/prep_pair.py --src <pymedphys_data_path> --out <study_dir>
+python examples/gamma_pymedphys/make_base.py --ref <study_dir>/original_dose_beam_4.dcm --out <study_dir>/base_ct
+# then STOW the two RTDOSE plus the base_ct_*.dcm slices into the study
+```
+
+Weasis shows RTDOSE and SEG only as overlays on a base image series linked by
+Frame of Reference UID, so the demo study needs a base series; it is
+synthetic and labelled as such.
 
 ## The two commands
 
