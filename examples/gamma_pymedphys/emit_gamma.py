@@ -1,8 +1,9 @@
 """Gamma analysis on two RT Dose objects -> Enhanced SR (TID 1500) + SEG.
 
-The gamma itself is PyMedPhys's own (`pymedphys._gamma.api.core.gamma_dicom`);
-the DICOM output is written with pydicom only. No vendor code, no local ABI:
-this is what a site that uses PyMedPhys can run on its own.
+The gamma itself is PyMedPhys's own (`pymedphys.gamma`,
+`pymedphys.dicom.zyx_and_dose_from_dataset`); the DICOM output is written
+with pydicom only. No vendor code, no local ABI: this is what a site that
+uses PyMedPhys can run on its own.
 
 Usage:
     python emit_gamma.py --study-dir <study_dir> --out <out_dir> \
@@ -373,16 +374,20 @@ def run_gamma(ref_ds, eval_ds, dose_pct, dist_mm, low_cutoff, local_gamma):
     pymedphys is imported here, not at module level, so this module imports
     without it installed; only running the analysis needs it.
     """
-    from pymedphys._gamma.api.core import gamma_dicom
+    from pymedphys import gamma
+    from pymedphys.dicom import zyx_and_dose_from_dataset
 
-    gamma = gamma_dicom(
-        ref_ds,
-        eval_ds,
+    axes_ref, dose_ref = zyx_and_dose_from_dataset(ref_ds)
+    axes_eval, dose_eval = zyx_and_dose_from_dataset(eval_ds)
+    gamma = gamma(
+        axes_ref,
+        dose_ref,
+        axes_eval,
+        dose_eval,
         dose_pct,
         dist_mm,
         lower_percent_dose_cutoff=low_cutoff,
         local_gamma=local_gamma,
-        quiet=True,
     )
     analysed_mask = np.isfinite(gamma)
     analysed = int(analysed_mask.sum())

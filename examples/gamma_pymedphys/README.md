@@ -3,7 +3,7 @@
 A runnable gamma-analysis demo that closes the loop for the public PyMedPhys
 discussion #2250: a requester (SlicerUPS) creates a UPS-RS workitem, the
 origin (any UPS-RS/DICOMweb server) queues it, this performer claims it,
-runs PyMedPhys's own gamma (`pymedphys._gamma.api.core.gamma_dicom`), and
+runs PyMedPhys's own gamma (`pymedphys.gamma` + `pymedphys.dicom.zyx_and_dose_from_dataset`), and
 reports back an Enhanced SR (TID 1500) plus a BINARY SEG - standard DICOM
 objects written with pydicom only. PyMedPhys is the library, SlicerUPS is
 the requester, this folder is the performer.
