@@ -13,13 +13,14 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import math
 import sys
 from pathlib import Path
 
 # Allow running the script directly from a source checkout.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from slicer_ups_client import Catalog, Code, DicomwebClient, InputInstance, UPSClient  # noqa: E402
+from slicer_ups_client import Catalog, Code, DicomwebClient, InputInstance, UPSClient, WorkitemParameter  # noqa: E402
 
 log = logging.getLogger("slicer_ups_client")
 
@@ -57,6 +58,16 @@ def main(argv: list[str] | None = None) -> int:
         metavar="SOPCLASS:SOPINSTANCE",
         help="name one input instance (repeatable); the pairs go in (0008,1199)",
     )
+    p.add_argument(
+        "--param",
+        dest="params",
+        action="append",
+        metavar="CODE=TYPE=VALUE",
+        help=(
+            "name one workitem parameter (repeatable); TYPE is "
+            "NUMERIC|TEXT|CODE|DATETIME|DATE|TIME|UIDREF|PNAME"
+        ),
+    )
     p.add_argument("--watch-mode", dest="watch_mode", default="auto")
     p.add_argument("--poll-interval", dest="poll_interval", type=float, default=2.0)
     p.add_argument("--timeout", type=float)
@@ -90,6 +101,7 @@ def main(argv: list[str] | None = None) -> int:
             modality=args.modality,
             station=args.station,
             instances=_parse_instances(args.instances),
+            params=_parse_params(args.params),
             watch_mode=args.watch_mode,
             poll_interval=args.poll_interval,
             timeout=args.timeout,
@@ -126,6 +138,56 @@ def _parse_instances(values: list[str] | None) -> list[InputInstance] | None:
             InputInstance(sop_class_uid=sop_class, sop_instance_uid=sop_instance)
         )
     return instances
+
+
+_PARAM_TYPES = ("NUMERIC", "TEXT", "CODE", "DATETIME", "DATE", "TIME", "UIDREF", "PNAME")
+
+
+def _parse_params(values: list[str] | None) -> list[WorkitemParameter] | None:
+    """Parse `--param CODE=TYPE=VALUE` into WorkitemParameter items.
+
+    The concept name is a private code (scheme `99CLARUS`, PS3.3 8.2); the
+    value is coerced by TYPE: NUMERIC -> float (finite only), CODE -> a Code
+    with an optional `SCHEME:VALUE` spelling, everything else verbatim. A
+    malformed value is a user error (exit code 2, argparse-style).
+    """
+    if not values:
+        return None
+    params: list[WorkitemParameter] = []
+    for value in values:
+        parts = value.split("=")
+        if len(parts) != 3 or not all(parts):
+            print(f"run --param expects CODE=TYPE=VALUE, got {value!r}", file=sys.stderr)
+            raise SystemExit(2)
+        code_value, value_type, raw = parts
+        value_type = value_type.strip().upper()
+        if value_type not in _PARAM_TYPES:
+            print(
+                f"run --param TYPE must be one of {', '.join(_PARAM_TYPES)}, "
+                f"got {value_type!r}",
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
+        concept = Code(code_value, "99CLARUS", "")
+        if value_type == "NUMERIC":
+            try:
+                number = float(raw)
+            except ValueError:
+                print(f"run --param NUMERIC value must be a number, got {raw!r}", file=sys.stderr)
+                raise SystemExit(2)
+            if not math.isfinite(number):
+                print(f"run --param NUMERIC value must be finite, got {raw!r}", file=sys.stderr)
+                raise SystemExit(2)
+            value = number
+        elif value_type == "CODE":
+            scheme, sep, code_val = raw.partition(":")
+            value = Code(code_val if sep else raw, scheme if sep else "99CLARUS", "")
+        else:
+            value = raw
+        params.append(
+            WorkitemParameter(concept_name=concept, value_type=value_type, value=value)
+        )
+    return params
 
 
 def _resolve_code(args: argparse.Namespace) -> Code:

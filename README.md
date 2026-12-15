@@ -60,9 +60,25 @@ and prints the workitem UID. Flags:
 - `--catalog` - alternative to `--code`: pick the code from a catalog file.
 - `--station` - optional Scheduled Station Name code value (e.g. `CLINFER`);
   assigns the workitem to that station so a station-scoped performer finds it.
+- `--param CODE=TYPE=VALUE` - name one workitem parameter (repeatable). `CODE`
+  names the parameter (concept name, private `99CLARUS` scheme); `TYPE` is
+  `NUMERIC` | `TEXT` | `CODE` | `DATETIME` | `DATE` | `TIME` | `UIDREF` |
+  `PNAME` (case-insensitive), and `VALUE` is coerced by it: `NUMERIC` -> float
+  (must be finite), `CODE` -> a `Code` with an optional `SCHEME:VALUE`
+  spelling, everything else verbatim.
 - `--watch-mode` - `auto` (default) | `websocket` | `poll`.
 - `--poll-interval` - seconds between polls.
 - `--timeout` - seconds before giving up.
+
+Workitem parameters travel through the Scheduled Processing Parameters
+Sequence (0074,1210); each `--param` is one Content Item:
+
+```sh
+python scripts/run_ups.py --root http://localhost:8024/dicomweb \
+    run --study 1.2.3 --code 99CLARUS:GAMMA \
+    --param DOSE_PCT=NUMERIC=0.5 --param DIST_MM=NUMERIC=0.5 \
+    --param LOCAL_GAMMA=TEXT=1
+```
 
 The `99` prefix in a coding scheme designator is **not** a vendor extension.
 PS3.3 section 8.2 defines designators beginning with `99` as private/local

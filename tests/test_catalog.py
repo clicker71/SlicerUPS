@@ -139,3 +139,41 @@ def test_cli_run_names_instance_references(tmp_path: Path, monkeypatch: pytest.M
     )
     assert rc == 0
     assert [i.sop_instance_uid for i in captured["instances"]] == ["1.2.3.4.1", "1.2.3.4.2"]
+
+
+def test_cli_run_param_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    run_ups = _load_run_ups()
+    captured: dict = {}
+
+    class FakeClient:
+        def run(self, study: str, code: Code, **kwargs) -> str:
+            captured.update(kwargs)
+            return "1.2.3.4"
+
+    monkeypatch.setattr(run_ups, "_client", lambda args: FakeClient())
+    rc = run_ups.main(
+        [
+            "--root",
+            "http://localhost:8024/dicomweb",
+            "run",
+            "--study",
+            "1.2.3",
+            "--code",
+            "99PYMED:GAMMA",
+            "--param",
+            "REF_SOP_UID=UIDREF=1.2.3.4.1",
+            "--param",
+            "DOSE_PCT=NUMERIC=0.5",
+            "--param",
+            "FINDING=CODE=DCM:GAMMA",
+        ]
+    )
+    assert rc == 0
+    params = captured["params"]
+    assert params is not None
+    assert [p.concept_name.value for p in params] == ["REF_SOP_UID", "DOSE_PCT", "FINDING"]
+    assert all(p.concept_name.scheme == "99CLARUS" for p in params)
+    assert [p.value_type for p in params] == ["UIDREF", "NUMERIC", "CODE"]
+    assert params[0].value == "1.2.3.4.1"
+    assert params[1].value == 0.5
+    assert params[2].value == Code("GAMMA", "DCM", "")
