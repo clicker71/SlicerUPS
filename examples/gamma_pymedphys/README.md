@@ -8,32 +8,42 @@ reports back an Enhanced SR (TID 1500) plus a BINARY SEG - standard DICOM
 objects written with pydicom only. PyMedPhys is the library, SlicerUPS is
 the requester, this folder is the performer.
 
-Four files:
+Five files:
 
 - `prep_pair.py` - tags the two PyMedPhys RTDOSE with a Study/Series UID so
   a PACS can hang them on a study (nothing else is touched).
-- `make_base.py` - synthesizes a 152-slice base CT series on the reference
-  dose grid's Frame of Reference and geometry (pydicom + numpy only).
+- `make_eval_dose.py` - builds the evaluation RTDOSE as the reference dose
+  shifted by a few millimetres (the simulated-delivery error).
+- `make_base.py` - synthesizes a base CT series on the reference dose grid's
+  Frame of Reference and geometry (fallback when no real CT is available).
 - `emit_gamma.py` - the analysis: gamma -> Enhanced SR (TID 1500) + SEG with
   bit-packed continuous PixelData, pydicom only.
 - `gamma_performer.py` - the UPS-RS station script. It learns the two input
   instances and the criteria FROM the workitem, not from its own config.
 
-## Preparation
+## Preparation (real data)
 
-After `prep_pair.py` tags the pair, run `make_base.py` and STOW the 152 CT
-slices together with the two RTDOSE, BEFORE creating the workitem or opening
-the study in Weasis:
+The primary flow uses the public Weasis RT demo archive, which ships a real
+breast boost plan (a 98-slice CT, a real RTDOSE, RTSTRUCT and RTPLAN); the
+files are a public demo listed at https://weasis.org/demo-archive/demo/rt.xml:
 
-```sh
-python examples/gamma_pymedphys/prep_pair.py --src <pymedphys_data_path> --out <study_dir>
-python examples/gamma_pymedphys/make_base.py --ref <study_dir>/original_dose_beam_4.dcm --out <study_dir>/base_ct
-# then STOW the two RTDOSE plus the base_ct_*.dcm slices into the study
-```
+1. fetch the demo archive (rt.xml resolves the CT slices, RTDOSE, RTSTRUCT
+   and RTPLAN);
+2. build the evaluation RTDOSE from the reference:
 
-Weasis shows RTDOSE and SEG only as overlays on a base image series linked by
-Frame of Reference UID, so the demo study needs a base series; it is
-synthetic and labelled as such.
+   ```sh
+   python examples/gamma_pymedphys/make_eval_dose.py --ref <rtdose.dcm> --out <study_dir>
+   ```
+
+3. STOW the CT slices, the reference RTDOSE and the evaluation RTDOSE (and
+   the RTSTRUCT/RTPLAN) into the study;
+4. run the requester and the performer as below;
+5. open the study in Weasis: the RT Tool shows the structures and plan, the
+   Isodoses/Colorwash show the dose over the real CT, and the SEG shows the
+   gamma>1 region.
+
+When no real CT is available, `make_base.py` synthesizes a base CT series on
+the reference dose grid's Frame of Reference and geometry instead.
 
 ## The two commands
 
@@ -81,7 +91,13 @@ search loop never revisits it - an operator must release it by hand.
 
 ## Source files
 
-The two RTDOSE come from PyMedPhys's `data_path` (Zenodo record 3382023):
+The real-data flow uses the Weasis RT demo archive
+(https://weasis.org/demo-archive/demo/rt.xml) as the source of the CT,
+RTDOSE, RTSTRUCT and RTPLAN; `make_eval_dose.py` derives the evaluation from
+the archive's RTDOSE.
+
+The two PyMedPhys RTDOSE remain the fallback pair (from PyMedPhys's
+`data_path`, Zenodo record 3382023):
 
 | file | sha1 |
 | --- | --- |
